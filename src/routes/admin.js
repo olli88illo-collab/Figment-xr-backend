@@ -12,6 +12,7 @@ const jwt = require("jsonwebtoken");
 const db = require("../lib/db");
 const asyncHandler = require("../lib/asyncHandler");
 const reports = require("../lib/reports");
+const exhibitions = require("../lib/exhibitions");
 
 const router = express.Router();
 
@@ -110,6 +111,49 @@ router.delete("/reports/:id", requireAdmin, asyncHandler(async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isInteger(id)) return res.status(400).json({ error: "Bad report id." });
   await reports.remove(id);
+  res.status(204).end();
+}));
+
+// ---- exhibitions (the News page in the app) ----
+function validDay(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + "T00:00:00Z");
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+router.get("/exhibitions", requireAdmin, asyncHandler(async (req, res) => {
+  res.json(await exhibitions.listAll());
+}));
+
+router.post("/exhibitions", requireAdmin, asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const title = String(b.title || "").trim().slice(0, 120);
+  if (!title) return res.status(400).json({ error: "Please give the exhibition a title." });
+  const startsOn = String(b.startsOn || "").trim();
+  const endsOn = String(b.endsOn || "").trim();
+  if (!validDay(startsOn) || !validDay(endsOn)) return res.status(400).json({ error: "Please give a start and an end date." });
+  if (endsOn < startsOn) return res.status(400).json({ error: "The end date cannot be before the start date." });
+  const link = String(b.link || "").trim().slice(0, 300);
+  if (link && !/^https:\/\//i.test(link)) return res.status(400).json({ error: "The link must start with https://" });
+  let lat = b.lat === "" || b.lat == null ? null : Number(b.lat);
+  let lon = b.lon === "" || b.lon == null ? null : Number(b.lon);
+  if ((lat == null) !== (lon == null)) return res.status(400).json({ error: "Give both latitude and longitude, or neither." });
+  if (lat != null && (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) return res.status(400).json({ error: "That latitude / longitude is not valid." });
+  const id = await exhibitions.add({
+    title, startsOn, endsOn, link: link || null, lat, lon,
+    venue: String(b.venue || "").trim().slice(0, 120) || null,
+    city: String(b.city || "").trim().slice(0, 80) || null,
+    state: String(b.state || "").trim().slice(0, 40) || null,
+    description: String(b.description || "").trim().slice(0, 1500) || null,
+  });
+  console.log(`[admin] ${req.admin} added exhibition "${title}" (${id})`);
+  res.status(201).json({ id });
+}));
+
+router.delete("/exhibitions/:id", requireAdmin, asyncHandler(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Bad exhibition id." });
+  await exhibitions.remove(id);
+  console.log(`[admin] ${req.admin} deleted exhibition ${id}`);
   res.status(204).end();
 }));
 
