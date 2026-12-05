@@ -10,6 +10,7 @@ const fileRoutes = require("./routes/files");
 const adminRoutes = require("./routes/admin");
 const path = require("path");
 const billingRoutes = require("./routes/billing");
+const exhibitionRoutes = require("./routes/exhibitions");
 
 const app = express();
 app.set("trust proxy", 1); // behind Render's proxy: lets the admin login limiter see each visitor's real address
@@ -24,6 +25,7 @@ app.use("/api/users", userRoutes);
 app.use("/api/sculptures", sculptureRoutes);
 app.use("/api/files", fileRoutes);
 app.use("/api/billing", billingRoutes);
+app.use("/api/exhibitions", exhibitionRoutes);
 app.use("/api/admin", adminRoutes);
 
 // The admin page (log in, review and delete installations and users). Staff only: everything it shows needs the admin login.
