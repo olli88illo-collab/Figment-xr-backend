@@ -14,7 +14,7 @@
   h1 span { color: var(--blue); }
   .bar { display:flex; align-items:center; gap:12px; margin-bottom:18px; }
   .bar .grow { flex:1; }
-  input[type=text], input[type=password], input[type=search] { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--line); background:#0c1014; color:var(--text); font-size:15px; }
+  input[type=text], input[type=password], input[type=search], input[type=date], textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--line); background:#0c1014; color:var(--text); font-size:15px; }
   button { cursor:pointer; border:0; border-radius:10px; padding:10px 14px; font-size:14px; font-weight:600; background:var(--blue); color:#00222b; }
   button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
   button.danger { background:var(--red); color:#2a0000; }
@@ -24,6 +24,11 @@
   .login label { display:block; margin:12px 0 6px; color:var(--muted); font-size:13px; }
   .login button { width:100%; margin-top:18px; }
   .err { color:var(--red); margin-top:12px; min-height:1.2em; font-size:14px; }
+  textarea { min-height:70px; font-family:inherit; }
+  .form { background:var(--panel); border-radius:14px; padding:14px; margin-bottom:14px; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .form .wide { grid-column:1 / -1; }
+  .form label { display:block; color:var(--muted); font-size:12px; margin-bottom:4px; }
+  @media (max-width:560px) { .form { grid-template-columns:1fr; } }
   .tabs { display:flex; gap:8px; margin-bottom:14px; }
   .tab { background:transparent; color:var(--muted); border:1px solid var(--line); }
   .tab.on { background:var(--blue); color:#00222b; border-color:var(--blue); }
@@ -52,7 +57,7 @@
   var app = document.getElementById("app");
   var token = null;
   try { token = sessionStorage.getItem("figment_admin"); } catch (e) {}
-  var tab = "sculptures", data = { sculptures: [], users: [] }, filter = "";
+  var tab = "sculptures", data = { sculptures: [], users: [], exhibitions: [] }, filter = "";
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -116,8 +121,8 @@
   function load() {
     app.textContent = "";
     app.appendChild(el("div", { class: "empty", text: "Loading…" }));
-    Promise.all([api("GET", "/sculptures"), api("GET", "/users")]).then(function (r) {
-      data.sculptures = r[0]; data.users = r[1]; renderMain();
+    Promise.all([api("GET", "/sculptures"), api("GET", "/users"), api("GET", "/exhibitions").catch(function () { return []; })]).then(function (r) {
+      data.sculptures = r[0]; data.users = r[1]; data.exhibitions = r[2]; renderMain();
     }).catch(function (e) { if (token) { app.textContent = ""; app.appendChild(el("div", { class: "empty", text: e.message })); } });
   }
 
@@ -154,20 +159,72 @@
     app.appendChild(el("div", { class: "tabs" }, [
       tabBtn("sculptures", "Installations (" + data.sculptures.length + ")"),
       tabBtn("users", "Users (" + data.users.length + ")"),
+      tabBtn("exhibitions", "Exhibitions (" + data.exhibitions.length + ")"),
     ]));
     app.appendChild(el("div", { style: "margin-bottom:14px" }, [search]));
+    if (tab === "exhibitions") app.appendChild(exhibitionForm());
     app.appendChild(el("div", { id: "list" }));
     renderList();
+  }
+
+  function exhibitionForm() {
+    function field(label, attrs, wide) {
+      var i = el(attrs.tag || "input", attrs);
+      return el("div", { class: wide ? "wide" : "" }, [el("label", { text: label }), i]);
+    }
+    var f = {};
+    function mk(key, label, attrs, wide) { var d = field(label, attrs, wide); f[key] = d.lastChild; return d; }
+    var err = el("div", { class: "err wide" });
+    var btn = el("button", { text: "Add exhibition", class: "wide" });
+    btn.addEventListener("click", function () {
+      err.textContent = ""; btn.disabled = true;
+      var body = {};
+      Object.keys(f).forEach(function (k) { body[k] = f[k].value; });
+      api("POST", "/exhibitions", body).then(function () { toast("Exhibition added"); return load(); })
+        .catch(function (e) { err.textContent = e.message; btn.disabled = false; });
+    });
+    return el("div", { class: "form" }, [
+      mk("title", "Title", { type: "text", maxlength: "120" }, true),
+      mk("venue", "Venue (museum, gallery…)", { type: "text", maxlength: "120" }),
+      mk("city", "City", { type: "text", maxlength: "80" }),
+      mk("state", "State / country", { type: "text", maxlength: "40" }),
+      mk("link", "Link (https://…) — optional", { type: "text", maxlength: "300" }),
+      mk("startsOn", "Starts", { type: "date" }),
+      mk("endsOn", "Ends", { type: "date" }),
+      mk("lat", "Latitude — optional (for Directions)", { type: "text", placeholder: "40.7794" }),
+      mk("lon", "Longitude — optional", { type: "text", placeholder: "-73.9632" }),
+      mk("description", "About it", { tag: "textarea", maxlength: "1500" }, true),
+      btn, err,
+    ]);
   }
 
   function renderList() {
     var list = document.getElementById("list"); if (!list) return;
     list.textContent = "";
     var q = filter.trim().toLowerCase();
-    var rows = tab === "sculptures" ? data.sculptures : data.users;
-    rows = rows.filter(function (r) { return !q || JSON.stringify([r.name, r.owner, r.city, r.state, r.desc, r.username, r.bio, r.email, r.orgName, r.level]).toLowerCase().indexOf(q) >= 0; });
+    var rows = tab === "sculptures" ? data.sculptures : tab === "exhibitions" ? data.exhibitions : data.users;
+    rows = rows.filter(function (r) { return !q || JSON.stringify([r.title, r.venue, r.name, r.owner, r.city, r.state, r.desc, r.username, r.bio, r.email, r.orgName, r.level]).toLowerCase().indexOf(q) >= 0; });
     if (!rows.length) { list.appendChild(el("div", { class: "empty", text: "Nothing here." })); return; }
     rows.forEach(function (r) {
+      if (tab === "exhibitions") {
+        list.appendChild(el("div", { class: "row" }, [
+          el("div", { class: "info" }, [
+            el("div", { class: "t" }, [document.createTextNode(r.title), el("span", { class: "pill", text: r.status === "current" ? "now showing" : "upcoming" })]),
+            el("div", { class: "m", text: [r.venue, r.city, r.state].filter(Boolean).join(" · ") }),
+            el("div", { class: "m", text: r.startsOn + " → " + r.endsOn }),
+            r.description ? el("div", { class: "d", text: r.description }) : null,
+          ]),
+          el("button", { class: "danger", text: "Delete", onclick: function () {
+            confirmBox("Delete this exhibition?", "“" + r.title + "” will disappear from the News page.", null, function () {
+              api("DELETE", "/exhibitions/" + encodeURIComponent(r.id)).then(function () {
+                data.exhibitions = data.exhibitions.filter(function (x) { return x.id !== r.id; });
+                toast("Exhibition deleted"); renderMain();
+              }).catch(function (e) { toast(e.message); });
+            });
+          } }),
+        ]));
+        return;
+      }
       if (tab === "sculptures") {
         var img = safeImg(r.photo);
         list.appendChild(el("div", { class: "row" }, [
