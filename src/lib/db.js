@@ -115,4 +115,4 @@ async function nearbyBox(lat, lon, radiusM) {
   return res.rows.map((r) => r.data);
 }
 
-module.exports = { getAll, getOne, insert, update, remove, nearbyBox };
+module.exports = { getAll, getOne, insert, update, remove, nearbyBox, pool };
